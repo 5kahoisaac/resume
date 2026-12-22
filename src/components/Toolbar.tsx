@@ -4,6 +4,8 @@ import { PALETTES } from "~/data/resume";
 interface Props {
   zoom: Signal<number>;          // 0.4..1.2 — bound to preview transform scale
   isExporting: Signal<boolean>;
+  /** True until the resume data arrives — locks export, hides the zoom control. */
+  isLoading: boolean;
   onExportPDF$: QRL<() => void>;
   onExportJSON$?: QRL<() => void>;
   onImportJSON$?: QRL<(file: File) => void>;
@@ -17,8 +19,8 @@ interface Props {
 /**
  * The sticky top toolbar. Editing actions (reset/import/export-json/palette)
  * are gated behind `showEditingActions`. The zoom control sits on the RIGHT
- * next to its percentage indicator (clearer than buried mid-bar). Default
- * zoom is 80%.
+ * next to its percentage indicator (clearer than buried mid-bar). The default
+ * zoom depends on the breakpoint (see ResumeApp).
  */
 export const Toolbar = component$<Props>((props) => {
   const fileInputRef = useSignal<HTMLInputElement>();
@@ -52,15 +54,20 @@ export const Toolbar = component$<Props>((props) => {
             <div class="h-6 w-px bg-brand-rule" />
             <div class="flex items-center gap-2">
               <span class="font-mono text-[11px] uppercase tracking-wider text-brand-slate">Theme</span>
-              <select
-                class="text-sm rounded-md border border-brand-rule bg-white px-2 py-1 text-brand-navy outline-none focus:border-brand-orange"
-                value={props.paletteId}
-                onChange$={(_, el) => props.onPaletteChange$!((el as HTMLSelectElement).value)}
-              >
-                {PALETTES.map((p) => (
-                  <option key={p.id} value={p.id}>{p.name}</option>
-                ))}
-              </select>
+              {/* Native arrows ignore padding, so draw our own: its right inset
+                  matches the text's left padding. */}
+              <div class="relative">
+                <select
+                  class="appearance-none text-sm rounded-md border border-brand-rule bg-white pl-2.5 pr-8 py-1 text-brand-navy outline-none focus:border-brand-orange"
+                  value={props.paletteId}
+                  onChange$={(_, el) => props.onPaletteChange$!((el as HTMLSelectElement).value)}
+                >
+                  {PALETTES.map((p) => (
+                    <option key={p.id} value={p.id}>{p.name}</option>
+                  ))}
+                </select>
+                <svg class="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-brand-slate" width="10" height="10" viewBox="3 3 18 18" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4.5 8 12 16 19.5 8"/></svg>
+              </div>
               {/* preview swatches */}
               <span class="flex gap-1">
                 {(() => {
@@ -111,7 +118,7 @@ export const Toolbar = component$<Props>((props) => {
           </ToolbarButton>
         )}
 
-        <ToolbarButton onClick$={props.onExportPDF$} variant="primary" loading={props.isExporting.value}>
+        <ToolbarButton onClick$={props.onExportPDF$} variant="primary" disabled={props.isLoading || props.isExporting.value}>
           {props.isExporting.value ? (
             <>
               <svg class="animate-spin" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
@@ -134,7 +141,7 @@ export const Toolbar = component$<Props>((props) => {
 
         {/* Zoom control — RIGHT side, slider immediately left of the % readout.
             Slider narrows on small screens so it never forces overflow. */}
-        <div class="flex items-center gap-2 text-brand-slate">
+        <div class={["flex items-center gap-2 text-brand-slate", props.isLoading ? "invisible" : ""]}>
           <span class="font-mono text-[11px] uppercase tracking-wider hidden sm:inline">Zoom</span>
           <input
             type="range"
@@ -158,13 +165,13 @@ export const Toolbar = component$<Props>((props) => {
 const ToolbarButton = component$<{
   onClick$: QRL<() => void>;
   variant?: "primary" | "ghost";
-  loading?: boolean;
+  disabled?: boolean;
 }>((props) => {
   const isPrimary = props.variant === "primary";
   return (
     <button
       type="button"
-      disabled={props.loading}
+      disabled={props.disabled}
       onClick$={props.onClick$}
       class={[
         "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-sm font-medium transition-all",

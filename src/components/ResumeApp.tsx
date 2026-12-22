@@ -37,6 +37,7 @@ import { HeaderEditor } from "~/components/HeaderEditor";
 import { SectionEditor } from "~/components/SectionEditor";
 import { AddSectionMenu } from "~/components/AddSectionMenu";
 import { ResumePreview } from "~/components/ResumePreview";
+import { ResumeSkeleton } from "~/components/ResumeSkeleton";
 import { ThemeStyle } from "~/components/ThemeStyle";
 
 // ============================================================================
@@ -89,17 +90,8 @@ export const ResumeApp = component$<ResumeAppProps>(({ canEdit = true }) => {
 
   // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(async () => {
-    // Home page (canEdit=false) always shows the public default — never
-    // localStorage — so visitors see the canonical resume, not local edits.
-    // The editor (canEdit=true) loads localStorage first, then falls back.
-    const stored = canEdit ? await loadResume() : migrate(await loadDefaultResume());
-    store.resume.version = stored.version;
-    store.resume.header = stored.header;
-    store.resume.sections = stored.sections;
-    store.resume.theme = stored.theme;
-    store.hydrated = true;
-
-    // Set zoom by breakpoint on mount:
+    // Set zoom by breakpoint on mount, before the data loads. Keep in sync with
+    // `.preview-zoom-default` in global.css, which sizes the skeleton:
     //   <768px  (mobile)          → 50%
     //   768–991px (tablet)        → 80%  (signal default)
     //   ≥992px  (desktop)         → 120%
@@ -109,6 +101,23 @@ export const ResumeApp = component$<ResumeAppProps>(({ canEdit = true }) => {
       } else if (window.innerWidth >= 992) {
         zoom.value = 1.2;
       }
+    }
+
+    // Home page (canEdit=false) always shows the public default — never
+    // localStorage — so visitors see the canonical resume, not local edits.
+    // The editor (canEdit=true) loads localStorage first, then falls back.
+    try {
+      const stored = canEdit ? await loadResume() : migrate(await loadDefaultResume());
+      store.resume.version = stored.version;
+      store.resume.header = stored.header;
+      store.resume.sections = stored.sections;
+      store.resume.theme = stored.theme;
+      store.hydrated = true;
+    } catch (e) {
+      // `hydrated` stays false: the skeleton and locked actions remain, since
+      // there is nothing valid to show, export or save.
+      console.error(e);
+      store.toast = "Could not load the resume. Please reload the page.";
     }
 
     // On resize: enforce the same caps so zooming in/out doesn't leave the
@@ -301,6 +310,7 @@ export const ResumeApp = component$<ResumeAppProps>(({ canEdit = true }) => {
       <Toolbar
         zoom={zoom}
         isExporting={isExporting}
+        isLoading={!store.hydrated}
         onExportPDF$={onExportPDF$}
         onExportJSON$={canEdit ? onExportJSON$ : undefined}
         onImportJSON$={canEdit ? onImportJSON$ : undefined}
@@ -309,7 +319,14 @@ export const ResumeApp = component$<ResumeAppProps>(({ canEdit = true }) => {
         paletteId={store.resume.theme?.paletteId ?? "orange-navy"}
         showEditingActions={canEdit}
       >
-        <Slot name="actions" />
+        {/* Home's Edit link is locked while loading; the editor's Home / Log out
+            links don't depend on the data, so they stay usable. */}
+        <div
+          inert={!canEdit && !store.hydrated}
+          class={["transition-opacity", !canEdit && !store.hydrated ? "opacity-50" : ""]}
+        >
+          <Slot name="actions" />
+        </div>
       </Toolbar>
 
       {/* Mobile-only Edit / Preview switch — two full-height scroll panes can't
@@ -397,7 +414,12 @@ export const ResumeApp = component$<ResumeAppProps>(({ canEdit = true }) => {
           ].join(" ")}
         >
           {/* Zoom badge */}
-          <div class="no-print absolute top-3 right-4 z-10 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/85 backdrop-blur border border-brand-rule shadow-sm">
+          <div
+            class={[
+              "no-print absolute top-3 right-4 z-10 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/85 backdrop-blur border border-brand-rule shadow-sm",
+              !store.hydrated ? "invisible" : "",
+            ]}
+          >
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" class="text-brand-slate">
               <circle cx="11" cy="11" r="7" />
               <path d="M21 21l-4.3-4.3" />
@@ -409,16 +431,23 @@ export const ResumeApp = component$<ResumeAppProps>(({ canEdit = true }) => {
 
           <div class="flex-1 min-h-0 overflow-auto preview-scroll">
             <div class="min-h-full flex justify-center items-start py-8 px-4">
-              <div
-                style={{
-                  transform: `scale(${zoom.value})`,
-                  transformOrigin: "top center",
-                  // Manually offset the parent's height since `scale()` doesn't affect layout
-                  marginBottom: `${(1 - zoom.value) * 1123}px`,
-                }}
-              >
-                <ResumePreview resume={store.resume} />
-              </div>
+              {!store.hydrated ? (
+                <div key="skeleton" class="preview-zoom-default">
+                  <ResumeSkeleton />
+                </div>
+              ) : (
+                <div
+                  key="preview"
+                  style={{
+                    transform: `scale(${zoom.value})`,
+                    transformOrigin: "top center",
+                    // Manually offset the parent's height since `scale()` doesn't affect layout
+                    marginBottom: `${(1 - zoom.value) * 1123}px`,
+                  }}
+                >
+                  <ResumePreview resume={store.resume} />
+                </div>
+              )}
             </div>
           </div>
         </section>
